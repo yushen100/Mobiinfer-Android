@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "llama_shared_bridge.h"
 #include "src/llama-kv-snapshot-store.h"
 
 #include <array>
@@ -12,6 +13,9 @@
 #include <vector>
 
 class llama_kv_snapshot_store;
+namespace mobiinfer {
+class LocalApiKeyVerifier;
+}
 
 // One restored conversation turn: role is "system" / "user" / "assistant";
 // images are raw encoded bytes (png/jpeg) attached to a user turn, in the
@@ -29,6 +33,7 @@ struct MoeWindowStats {
     bool     dynamic_window_env = false;
     bool     mmproj_loaded = false;
     int32_t  context_size = 0;
+    int32_t  startup_budget_mb = 0; // MoE planner input after startup limits, in decimal MB.
     std::string active_draft_family;
     int32_t  width = 0;
     size_t   window_bytes = 0;
@@ -113,24 +118,30 @@ public:
     // "127.0.0.1" or "0.0.0.0". Returns bound port (>0) on success, -2 if port
     // is outside [kLocalApiMinPort, kLocalApiMaxPort], -3 if bind_host is invalid,
     // or 0 on bind/start failure.
-    int startLocalApi(int port, const std::string & api_key);
-    int startLocalApi(int port, const std::string & api_key, const std::string & bind_host);
+    int startLocalApi(int port, const mobiinfer::LocalApiKeyVerifier & key_verifier);
+    int startLocalApi(int port, const mobiinfer::LocalApiKeyVerifier & key_verifier, const std::string & bind_host);
     // Atomically stops only the HTTP listener (preserving server_context, MoE
     // weights, and KV cache untouched in RAM) and re-binds the requested
     // (bind_host, port, api_key).
-    int rebindLocalApi(const std::string & bind_host, int port, const std::string & api_key);
+    int rebindLocalApi(const std::string & bind_host, int port, const mobiinfer::LocalApiKeyVerifier & key_verifier);
     int localApiPort() const;
     std::string localApiBindHost() const;
     std::string localApiInternalToken() const;
     std::string localApiTelemetryJson(int64_t mem_available_mb = -1) const;
     void resetLocalApiTelemetry();
     void stopLocalApi();
+    const std::string & modelPath() const;
     const std::string & backendCode() const;
+    bool isBorrowed() const;
+    bool acquireBorrowedLlm(mobiinfer::BorrowedLlmHandles & out, int32_t sidecar_headroom_mb = 1800);
+    void releaseBorrowedLlm();
+    std::string chatTemplate() const;
     std::string lastError() const;
     void setThinking(bool enabled);
     void setSamplingTemperature(float temp);
     bool setResidualProjection(const std::string & path, float scale);
     bool setImageTokenLimits(int min_tokens, int max_tokens);
+    bool setImageMaxSliceNums(int max_slice_nums);
     void setSystemPrompt(const std::string & text);
     void addImage(const uint8_t * data, size_t size);
     void submit(const std::string & text, int n_predict);

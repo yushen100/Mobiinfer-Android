@@ -1,5 +1,9 @@
 package com.mobiinfer.demo
 
+import com.mobiinfer.demo.model.ModelCatalog
+import com.mobiinfer.demo.model.definitions.miniCpm5Family
+import com.mobiinfer.demo.model.definitions.qwen35Family
+
 /**
  * Snapshot of prompt prefill progress emitted between native prompt batches.
  *
@@ -108,21 +112,10 @@ data class PrefillProgress(
             return snapped.coerceIn(minSize, alignedMax)
         }
 
-        /**
-         * RAM-tier safety gate for ultra-long contexts (>32K):
-         * - >= 14 GB physical RAM (16 GB+ devices): unlocks up to 1M (experimental streaming KV) for Qwen4 (128K for Qwen3.5)
-         * - >= 11 GB physical RAM (12 GB devices): unlocks up to 256K for Qwen4 (128K for Qwen3.5)
-         * - >= 9 GB physical RAM: caps at 64K
-         * - < 9 GB physical RAM (8 GB devices): caps at 32K to prevent OOM
-         */
+        /** RAM-tier safety gate. 8 GB devices remain capped at 32K. */
         fun effectiveMaxContextSize(modelMaxContextSize: Int, totalRamMb: Long): Int {
             if (modelMaxContextSize <= 32768) return modelMaxContextSize
-            val ramCap = when {
-                totalRamMb >= 14_000L -> 1_048_576
-                totalRamMb >= 11_000L -> 262_144
-                totalRamMb >= 9_000L -> 65536
-                else -> 32768
-            }
+            val ramCap = RamTier.longContextCapForMb(totalRamMb)
             return minOf(modelMaxContextSize, ramCap)
         }
 
@@ -158,9 +151,9 @@ data class PrefillProgress(
 
         /** Model-aware peak Q8_0 KV footprint estimate in MiB for ultra-long context hints. */
         fun estimatedUltraLongPeakKvMb(contextSize: Int, modelId: String?): Int =
-            when {
-                modelId?.startsWith("qwen35-") == true -> estimatedQwen35PeakKvMb(contextSize)
-                modelId?.startsWith("minicpm5-15b-") == true -> estimatedMiniCpm5PeakKvMb(contextSize)
+            when (modelId?.let { ModelCatalog[it]?.family }) {
+                qwen35Family -> estimatedQwen35PeakKvMb(contextSize)
+                miniCpm5Family -> estimatedMiniCpm5PeakKvMb(contextSize)
                 else -> estimatedQwen4PeakKvMb(contextSize)
             }
     }
